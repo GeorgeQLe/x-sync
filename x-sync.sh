@@ -4,10 +4,24 @@ set -euo pipefail
 # x-sync: Recursively find git repos and pull from their remotes.
 # Reports merge conflicts and failures at the end.
 
+usage() {
+  cat <<'HELP'
+Usage: x-sync.sh [--verbose] [--list]
+Pull tracked branches in repositories under the current directory.
+  -h, --help     Show help and exit before scanning
+  -v, --verbose  Explain decisions
+      --list     Print discovered repositories without pulling
+HELP
+}
+
 VERBOSE=0
+LIST_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --verbose|-v) VERBOSE=1 ;;
+    --help|-h) usage; exit 0 ;;
+    --list) LIST_ONLY=1 ;;
+    *) printf 'Unknown option: %s\n' "$arg" >&2; usage >&2; exit 2 ;;
   esac
 done
 
@@ -65,12 +79,28 @@ stop_spinner() {
 trap stop_spinner EXIT
 
 # Discover repos
+discover() {
+  find "$BASE_DIR" -type d \
+    \( -name .build -o -name node_modules \) -prune -o \
+    -type d -name .git -print0 -prune
+}
+
+if (( LIST_ONLY )); then
+  discover | while IFS= read -r -d '' gitdir; do
+    printf '%s\n' "${gitdir%/.git}"
+  done
+  exit 0
+fi
+
 start_spinner "Scanning for git repos..."
-mapfile -t git_dirs < <(find "$BASE_DIR" -path "*/.build/*" -prune -o -type d -name ".git" -print | sort)
+git_dirs=()
+while IFS= read -r -d '' gitdir; do
+  git_dirs+=("$gitdir")
+done < <(discover)
 stop_spinner
 printf "Found %d git repo(s). Syncing...\n" "${#git_dirs[@]}"
 
-for gitdir in "${git_dirs[@]}"; do
+for gitdir in ${git_dirs[@]+"${git_dirs[@]}"}; do
   repo_dir="$(dirname "$gitdir")"
   rel_path="${repo_dir#"$BASE_DIR"/}"
 

@@ -97,6 +97,27 @@ test_divergence_is_failure() {
   assert_contains "$output" "Failures:  1"
 }
 
+test_read_only_options() {
+  local root="$TEST_ROOT/options" status output
+  mkdir -p "$root/client repo/.git" "$root/node_modules/pkg/.git" "$root/.build/cache/.git" "$root/bin"
+  printf '%s\n' '#!/bin/sh' 'touch git-was-called' 'exit 1' > "$root/bin/git"
+  chmod +x "$root/bin/git"
+  (
+    cd "$root"
+    export PATH="$root/bin:$PATH"
+    output=$("$XSYNC" --verbose --help)
+    assert_contains "$output" "Usage:"
+    "$XSYNC" -h >/dev/null
+    status=0
+    output=$("$XSYNC" -v --unknown 2>&1) || status=$?
+    [ "$status" -eq 2 ]
+    assert_contains "$output" "Unknown option"
+    [ "$("$XSYNC" --list)" = "$PWD/client repo" ]
+    [ ! -e git-was-called ]
+  )
+}
+
+test_read_only_options
 test_conflict_word_is_success
 test_real_conflict
 test_divergence_is_failure
